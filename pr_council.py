@@ -19,15 +19,18 @@ from google.genai import types
 
 MISSING_ISSUE_MARKER = "<!-- pr-council:missing-issue -->"
 LEGACY_MISSING_ISSUE_MARKER = "<!-- gemini-pr-reviewer:missing-issue -->"
-DEFAULT_PRIMARY_MODEL = "gemini-3.8-flash"
-DEFAULT_FALLBACK_MODELS = "gemini-3.6-flash,gemini-3.5-flash-lite"
+DEFAULT_PRIMARY_MODEL = "gemini-4-hydrogen"
+DEFAULT_FALLBACK_MODELS = "gemini-3.8-flash,gemma-4-31b-it,gemini-3.5-flash-lite"
 DEFAULT_PROVIDER_ORDER = "gemini,groq,openrouter,cerebras,mistral,custom-openai"
 DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-DEFAULT_GROQ_MODELS = "openai/gpt-oss-120b,llama-3.3-70b-versatile"
+DEFAULT_GROQ_MODELS = "openai/gpt-oss-120b,qwen/qwen3.8-27b"
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_OPENROUTER_MODELS = "qwen/qwen3-coder:free,deepseek/deepseek-r1:free"
+DEFAULT_OPENROUTER_MODELS = (
+    "qwen/qwen3.8-27b:free,nvidia/nemotron-3-ultra-550b-a55b:free,"
+    "google/gemma-4-31b-it:free,openrouter/free"
+)
 DEFAULT_CEREBRAS_BASE_URL = "https://api.cerebras.ai/v1"
-DEFAULT_CEREBRAS_MODELS = "llama-3.3-70b"
+DEFAULT_CEREBRAS_MODELS = "gpt-oss-120b,qwen-3.8-27b"
 DEFAULT_MISTRAL_BASE_URL = "https://api.mistral.ai/v1"
 DEFAULT_MISTRAL_MODELS = "codestral-latest"
 VALID_REVIEW_MODES = ("fallback", "subagents", "consensus", "parallel")

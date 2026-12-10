@@ -111,14 +111,14 @@ The reviewer automatically detects linked issues from any of the following forma
 | `review-mode` | Multi-provider mode: `fallback`, `subagents`, `consensus`, or `parallel` | `fallback` | No |
 | `consensus-max-providers` | Max number of enabled providers queried in `consensus` mode | `3` | No |
 | `provider-order` | Comma-separated priority order across enabled AI providers | `gemini,groq,openrouter,cerebras,mistral,custom-openai` | No |
-| `primary-model` | Primary Gemini model to query | `gemini-3.8-flash` | No |
-| `fallback-model` | Fallback Gemini model(s) when primary is congested (comma-separated) | `gemini-3.6-flash,gemini-3.5-flash-lite` | No |
+| `primary-model` | Primary Gemini model to query | `gemini-4-hydrogen` | No |
+| `fallback-model` | Fallback Gemini model(s) when primary is congested (comma-separated) | `gemini-3.8-flash,gemma-4-31b-it,gemini-3.5-flash-lite` | No |
 | `groq-api-key` | Optional Groq API key for free-tier review/fallback | `''` | No |
-| `groq-model` | Model(s) for Groq provider (comma-separated) | `openai/gpt-oss-120b,llama-3.3-70b-versatile` | No |
+| `groq-model` | Model(s) for Groq provider (comma-separated) | `openai/gpt-oss-120b,qwen/qwen3.8-27b` | No |
 | `openrouter-api-key` | Optional OpenRouter API key for `:free` models | `''` | No |
-| `openrouter-model` | Model(s) for OpenRouter provider (comma-separated) | `qwen/qwen3-coder:free,deepseek/deepseek-r1:free` | No |
+| `openrouter-model` | Model(s) for OpenRouter provider (comma-separated) | `qwen/qwen3.8-27b:free,nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-31b-it:free,openrouter/free` | No |
 | `cerebras-api-key` | Optional Cerebras API key | `''` | No |
-| `cerebras-model` | Model(s) for Cerebras provider (comma-separated) | `llama-3.3-70b` | No |
+| `cerebras-model` | Model(s) for Cerebras provider (comma-separated) | `gpt-oss-120b,qwen-3.8-27b` | No |
 | `mistral-api-key` | Optional Mistral API key | `''` | No |
 | `mistral-model` | Model(s) for Mistral provider (comma-separated) | `codestral-latest` | No |
 | `max-retries` | Max retry attempts per model before failing over (capped at 2 when multiple candidates exist) | `1` | No |
@@ -143,7 +143,7 @@ The reviewer automatically detects linked issues from any of the following forma
    - Generates a structured **📋 Issue Requirements Checklist** verifying every requirement and acceptance criterion (`✅ Implemented`, `⚠️ Partial`, `❌ Missing / Misinterpreted`).
    - **Strict Linking Policy**: If no issue is linked, the reviewer requests changes (`[CHANGES_REQUESTED]`) and reminds the developer to link the issue. If the issue is still not linked after 2 reviews, the reviewer shares the `BYPASS-LINK-ISSUE` keyword for legitimate issue-less PRs (e.g., quick chores or hotfixes).
 2. **2 Main Reviewers + Fallbacks/Subagents + Line-by-Line Inline Comments**:
-   Supports Google Gemini (`gemini-3.8-flash` $\to$ `gemini-3.6-flash` $\to$ `gemini-3.5-flash-lite`) alongside built-in stdlib presets for **GitHub Models** (via `GITHUB_TOKEN`), **Groq**, **OpenRouter `:free`**, **Cerebras**, **Mistral**, and custom OpenAI-compatible endpoints (`fallback-openai-*`). Defaults to **2 independent Main Reviewers** with remaining providers held as automatic fallbacks (`extra-providers-mode: 'fallback'`) or consulted first as subagents (`extra-providers-mode: 'subagents'`), plus exact `[L<n>]` line-by-line PR diff comments (`inline-comments: 'true'`) clearly attributed by reviewer slot, source provider, and AI model. Unknown/deprecated (`404`) models fail over immediately; fatal auth errors (`401`/`403`) scrub all configured secrets from logs.
+   Supports Google Gemini (`gemini-4-hydrogen` $\to$ `gemini-3.8-flash` $\to$ `gemma-4-31b-it` $\to$ `gemini-3.5-flash-lite`) alongside built-in stdlib presets for **GitHub Models** (via `GITHUB_TOKEN`), **Groq**, **OpenRouter `:free`**, **Cerebras**, **Mistral**, and custom OpenAI-compatible endpoints (`fallback-openai-*`). Defaults to **2 independent Main Reviewers** with remaining providers held as automatic fallbacks (`extra-providers-mode: 'fallback'`) or consulted first as subagents (`extra-providers-mode: 'subagents'`), plus exact `[L<n>]` line-by-line PR diff comments (`inline-comments: 'true'`) clearly attributed by reviewer slot, source provider, and AI model. Unknown/deprecated (`404`) models fail over immediately; fatal auth errors (`401`/`403`) scrub all configured secrets from logs.
 3. **Client Timeout & Socket-Drop Resilience**:
    Enforces an explicit HTTP request timeout (`request-timeout`, default `60s`), treats socket disconnects (`Server disconnected`), connection resets, and timeouts as transient retryable errors, and logs exact sanitized API errors (`503` vs `429` vs timeout) instead of hanging indefinitely.
 4. **Smart Diff Filtering, PR Size Callouts & File-Aware Chunked Review**:
