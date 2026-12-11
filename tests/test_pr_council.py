@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import types
@@ -68,29 +69,29 @@ def _make_file_patch(path: str, body_size: int = 120) -> str:
 class TestCandidateModels(unittest.TestCase):
     def test_single_and_comma_separated_fallbacks(self):
         self.assertEqual(
-            gemini_review.build_candidate_models("gemini-3.8-flash", "gemini-2.5-flash"),
-            ["gemini-3.8-flash", "gemini-2.5-flash"],
+            gemini_review.build_candidate_models("gemini-4-hydrogen", "gemini-3.8-flash"),
+            ["gemini-4-hydrogen", "gemini-3.8-flash"],
         )
         self.assertEqual(
             gemini_review.build_candidate_models(
-                "gemini-3.8-flash",
-                " gemini-3.6-flash , gemini-3.5-flash-lite , gemini-2.5-flash ",
+                "gemini-4-hydrogen",
+                " gemini-3.8-flash , gemma-4-31b-it , gemini-3.5-flash-lite ",
             ),
             [
+                "gemini-4-hydrogen",
                 "gemini-3.8-flash",
-                "gemini-3.6-flash",
+                "gemma-4-31b-it",
                 "gemini-3.5-flash-lite",
-                "gemini-2.5-flash",
             ],
         )
 
     def test_deduplication_and_empty_items(self):
         self.assertEqual(
             gemini_review.build_candidate_models(
-                "gemini-3.8-flash",
-                "gemini-3.8-flash, , gemini-3.6-flash, gemini-3.6-flash",
+                "gemini-4-hydrogen",
+                "gemini-4-hydrogen, , gemini-3.8-flash, gemini-3.8-flash",
             ),
-            ["gemini-3.8-flash", "gemini-3.6-flash"],
+            ["gemini-4-hydrogen", "gemini-3.8-flash"],
         )
 
 
@@ -249,8 +250,8 @@ class _MainRunnerMixin:
                 base_env = {
                     **_CLEAN_PROVIDER_ENV,
                     "GEMINI_API_KEY": "AIzaSyDummyTestKey999",
-                    "GEMINI_MODEL": "gemini-3.8-flash",
-                    "GEMINI_FALLBACK_MODEL": "gemini-3.6-flash,gemini-3.5-flash-lite",
+                    "GEMINI_MODEL": gemini_review.DEFAULT_PRIMARY_MODEL,
+                    "GEMINI_FALLBACK_MODEL": gemini_review.DEFAULT_FALLBACK_MODELS,
                     "GEMINI_MAX_RETRIES": "2",
                     "GEMINI_RETRY_DELAY": "1",
                     "GEMINI_REQUEST_TIMEOUT": "90",
@@ -293,9 +294,9 @@ class _MainRunnerMixin:
 class TestMainEndToEnd(_MainRunnerMixin, unittest.TestCase):
     def test_single_shot_failover_and_timeout_ms(self):
         def responder(model: str, _contents: str):
-            if model == "gemini-3.8-flash":
+            if model == "gemini-4-hydrogen":
                 raise RuntimeError("Server disconnected without sending a response.")
-            if model == "gemini-3.6-flash":
+            if model in ("gemini-3.8-flash", "gemma-4-31b-it"):
                 raise RuntimeError("404 NOT_FOUND: model not supported")
             return "#### 📋 Issue Requirements Checklist\n- ✅ Implemented\n\n[APPROVED]"
 
@@ -305,10 +306,16 @@ class TestMainEndToEnd(_MainRunnerMixin, unittest.TestCase):
         )
 
         self.assertEqual(client_kwargs[0]["http_options"], {"api_version": "v1beta", "timeout": 90000})
-        # 2 retries on gemini-3.8-flash, 1 immediate fail-over on 404 gemini-3.6-flash, 1 success on 3.5-flash-lite
+        # 2 retries on gemini-4-hydrogen, immediate fail-over on 404 gemini-3.8-flash and gemma-4-31b-it, success on 3.5-flash-lite
         self.assertEqual(
             [m for m, _ in calls],
-            ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"],
+            [
+                "gemini-4-hydrogen",
+                "gemini-4-hydrogen",
+                "gemini-3.8-flash",
+                "gemma-4-31b-it",
+                "gemini-3.5-flash-lite",
+            ],
         )
         self.assertEqual(action_txt, "approve")
         self.assertIn("### AI Code Review (gemini-3.5-flash-lite via Google AI Studio)", output_md)
@@ -320,7 +327,7 @@ class TestMainEndToEnd(_MainRunnerMixin, unittest.TestCase):
         output_md, action_txt, _, calls = self._run_main_in_tempdir(
             _make_file_patch("app.py", 150), {}, responder
         )
-        self.assertEqual([m for m, _ in calls], ["gemini-3.8-flash"])
+        self.assertEqual([m for m, _ in calls], ["gemini-4-hydrogen"])
         self.assertEqual(action_txt, "comment")
         self.assertNotIn("AIzaSyDummyTestKey999", output_md)
         self.assertIn("authentication or permissions", output_md)
@@ -387,7 +394,7 @@ class TestMainEndToEnd(_MainRunnerMixin, unittest.TestCase):
 
     def test_fast_failover_with_max_retries_one_has_zero_sleeps(self):
         def responder(model: str, _contents: str):
-            if model in ("gemini-3.8-flash", "gemini-3.6-flash"):
+            if model in ("gemini-4-hydrogen", "gemini-3.8-flash", "gemma-4-31b-it"):
                 raise RuntimeError("503 UNAVAILABLE")
             return "#### 📋 Issue Requirements Checklist\n- ✅ Implemented\n\n[APPROVED]"
 
@@ -398,7 +405,7 @@ class TestMainEndToEnd(_MainRunnerMixin, unittest.TestCase):
         )
         self.assertEqual(
             [m for m, _ in calls],
-            ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"],
+            ["gemini-4-hydrogen", "gemini-3.8-flash", "gemma-4-31b-it", "gemini-3.5-flash-lite"],
         )
         self._last_sleep_mock.assert_not_called()
         self.assertEqual(action_txt, "approve")
@@ -433,7 +440,7 @@ class TestMainEndToEnd(_MainRunnerMixin, unittest.TestCase):
                 responder,
             )
 
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 4)
         urlopen_mock.assert_called_once()
         req = urlopen_mock.call_args[0][0]
         self.assertEqual(req.full_url, "https://api.groq.com/openai/v1/chat/completions")
@@ -553,7 +560,23 @@ class TestProviderRegistryAndMultiProviderFallback(_MainRunnerMixin, unittest.Te
             [p.provider_id for p in chain],
             ["gemini", "groq", "openrouter", "cerebras", "mistral", "custom-openai"],
         )
+        self.assertEqual(
+            chain[0].models,
+            ("gemini-4-hydrogen", "gemini-3.8-flash", "gemma-4-31b-it", "gemini-3.5-flash-lite"),
+        )
         self.assertEqual(chain[1].base_url, "https://api.groq.com/openai/v1")
+        self.assertEqual(chain[1].models, ("openai/gpt-oss-120b", "qwen/qwen3.8-27b"))
+        self.assertEqual(
+            chain[2].models,
+            (
+                "qwen/qwen3.8-27b:free",
+                "nvidia/nemotron-3-ultra-550b-a55b:free",
+                "google/gemma-4-31b-it:free",
+                "openrouter/free",
+            ),
+        )
+        self.assertEqual(chain[3].models, ("gpt-oss-120b", "qwen-3.8-27b"))
+        self.assertEqual(chain[4].models, ("codestral-latest",))
         self.assertEqual(chain[5].models, ("custom-model-1", "custom-model-2"))
 
         reordered = gemini_review.build_provider_chain(
@@ -563,6 +586,22 @@ class TestProviderRegistryAndMultiProviderFallback(_MainRunnerMixin, unittest.Te
             [p.provider_id for p in reordered],
             ["groq", "openrouter", "cerebras", "gemini", "mistral", "custom-openai"],
         )
+
+    def test_action_yml_defaults_match_pr_council_constants(self):
+        action_text = (REPO_ROOT / "action.yml").read_text(encoding="utf-8")
+        expected_inputs = {
+            "primary-model": gemini_review.DEFAULT_PRIMARY_MODEL,
+            "fallback-model": gemini_review.DEFAULT_FALLBACK_MODELS,
+            "groq-model": gemini_review.DEFAULT_GROQ_MODELS,
+            "openrouter-model": gemini_review.DEFAULT_OPENROUTER_MODELS,
+            "cerebras-model": gemini_review.DEFAULT_CEREBRAS_MODELS,
+            "mistral-model": gemini_review.DEFAULT_MISTRAL_MODELS,
+        }
+        for input_name, expected_default in expected_inputs.items():
+            pattern = rf"^  {re.escape(input_name)}:\n(?:    .+\n)*?    default: '([^']*)'$"
+            match = re.search(pattern, action_text, flags=re.MULTILINE)
+            self.assertIsNotNone(match, f"Missing default for action.yml input {input_name}")
+            self.assertEqual(match.group(1), expected_default)
 
     def test_multi_provider_failover_gemini_to_groq_to_openrouter(self):
         def gemini_responder(_model: str, _contents: str):
@@ -587,7 +626,7 @@ class TestProviderRegistryAndMultiProviderFallback(_MainRunnerMixin, unittest.Te
                 _make_file_patch("app.py", 150), env, gemini_responder
             )
 
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 4)
         self.assertEqual(
             seen_urls,
             [
@@ -596,7 +635,7 @@ class TestProviderRegistryAndMultiProviderFallback(_MainRunnerMixin, unittest.Te
             ],
         )
         self.assertEqual(action_txt, "approve")
-        self.assertIn("### AI Code Review (qwen/qwen3-coder:free via OpenRouter)", output_md)
+        self.assertIn("### AI Code Review (qwen/qwen3.8-27b:free via OpenRouter)", output_md)
 
     def test_openrouter_multi_model_failover_within_provider(self):
         seen_models: list[str] = []
@@ -604,7 +643,7 @@ class TestProviderRegistryAndMultiProviderFallback(_MainRunnerMixin, unittest.Te
         def fake_urlopen(req, timeout=60):
             payload = json.loads(req.data.decode("utf-8"))
             seen_models.append(payload["model"])
-            if payload["model"] == "qwen/qwen3-coder:free":
+            if payload["model"] == "qwen/qwen3.8-27b:free":
                 raise _make_http_error(req.full_url, 429, b"Provider returned 429")
             return _make_urlopen_response("#### 📋 Issue Requirements Checklist\n- ✅ Implemented\n\n[APPROVED]")
 
@@ -612,7 +651,7 @@ class TestProviderRegistryAndMultiProviderFallback(_MainRunnerMixin, unittest.Te
             "GEMINI_API_KEY": "",
             "GEMINI_MAX_RETRIES": "1",
             "OPENROUTER_API_KEY": "sk-or-test-123",
-            "OPENROUTER_MODEL": "qwen/qwen3-coder:free,deepseek/deepseek-r1:free",
+            "OPENROUTER_MODEL": "qwen/qwen3.8-27b:free,nvidia/nemotron-3-ultra-550b-a55b:free",
         }
         with mock.patch.object(gemini_review.urllib.request, "urlopen", side_effect=fake_urlopen):
             output_md, action_txt, client_kwargs, _ = self._run_main_in_tempdir(
@@ -620,9 +659,15 @@ class TestProviderRegistryAndMultiProviderFallback(_MainRunnerMixin, unittest.Te
             )
 
         self.assertEqual(client_kwargs, [])
-        self.assertEqual(seen_models, ["qwen/qwen3-coder:free", "deepseek/deepseek-r1:free"])
+        self.assertEqual(
+            seen_models,
+            ["qwen/qwen3.8-27b:free", "nvidia/nemotron-3-ultra-550b-a55b:free"],
+        )
         self.assertEqual(action_txt, "approve")
-        self.assertIn("### AI Code Review (deepseek/deepseek-r1:free via OpenRouter)", output_md)
+        self.assertIn(
+            "### AI Code Review (nvidia/nemotron-3-ultra-550b-a55b:free via OpenRouter)",
+            output_md,
+        )
 
     def test_keyless_gemini_with_groq_only(self):
         seen_auth: list[str] = []
@@ -778,7 +823,7 @@ class TestConsensusAndParallelModes(_MainRunnerMixin, unittest.TestCase):
             )
 
         self.assertEqual(action_txt, "request-changes")
-        self.assertIn("### AI Code Review (gemini-3.8-flash via Google AI Studio)", output_md)
+        self.assertIn("### AI Code Review (gemini-4-hydrogen via Google AI Studio)", output_md)
         self.assertIn("review_output_extra_1.md", artifacts)
         self.assertIn("### AI Code Review (openai/gpt-oss-120b via Groq)", artifacts["review_output_extra_1.md"])
         self.assertIn("Missing unit test coverage.", artifacts["review_output_extra_1.md"])
@@ -831,12 +876,12 @@ class TestMultiReviewerSubagentsAndInlineComments(_MainRunnerMixin, unittest.Tes
         self.assertEqual(action_txt, "request-changes")
         self.assertIn("**Reviewer:** `Main Reviewer #1`", output_md)
         self.assertIn("**Source Provider:** `Google AI Studio`", output_md)
-        self.assertIn("**AI Model:** `gemini-3.8-flash`", output_md)
+        self.assertIn("**AI Model:** `gemini-4-hydrogen`", output_md)
 
         extra_md = artifacts["review_output_extra_1.md"]
         self.assertIn("**Reviewer:** `Main Reviewer #2`", extra_md)
         self.assertIn("**Source Provider:** `OpenRouter`", extra_md)
-        self.assertIn("**AI Model:** `qwen/qwen3-coder:free`", extra_md)
+        self.assertIn("**AI Model:** `qwen/qwen3.8-27b:free`", extra_md)
         self.assertIn("**Fallback For:** `Groq`", extra_md)
 
     def test_two_main_reviewers_with_extra_providers_as_subagents(self):
@@ -878,8 +923,8 @@ class TestMultiReviewerSubagentsAndInlineComments(_MainRunnerMixin, unittest.Tes
         self.assertIn("# Subagent Reviewer Reports", gemini_prompts[0])
         self.assertIn("Subagent found potential SQL injection at app.py:L1.", gemini_prompts[0])
         self.assertIn("# Subagent Reviewer Reports", groq_prompts[0])
-        self.assertIn("**Subagents Consulted:** `qwen/qwen3-coder:free via OpenRouter`", output_md)
-        self.assertIn("**Subagents Consulted:** `qwen/qwen3-coder:free via OpenRouter`", artifacts["review_output_extra_1.md"])
+        self.assertIn("**Subagents Consulted:** `qwen/qwen3.8-27b:free via OpenRouter`", output_md)
+        self.assertIn("**Subagents Consulted:** `qwen/qwen3.8-27b:free via OpenRouter`", artifacts["review_output_extra_1.md"])
 
     def test_inline_line_by_line_comments_annotated_extracted_and_attributed(self):
         diff_text = (
@@ -933,7 +978,7 @@ class TestMultiReviewerSubagentsAndInlineComments(_MainRunnerMixin, unittest.Tes
         self.assertEqual(c["path"], "src/auth.py")
         self.assertEqual(c["line"], 11)
         self.assertEqual(c["side"], "RIGHT")
-        self.assertIn("🤖 **Main Reviewer #1** (`gemini-3.8-flash` via **Google AI Studio**) · `ERROR`", c["body"])
+        self.assertIn("🤖 **Main Reviewer #1** (`gemini-4-hydrogen` via **Google AI Studio**) · `ERROR`", c["body"])
         self.assertIn("```suggestion", c["body"])
 
 
