@@ -16,11 +16,11 @@ inputs:
   primary-model:
     description: 'Primary Gemini model to use'
     required: false
-    default: 'gemini-3.8-flash'
+    default: 'gemini-4-hydrogen'
   fallback-model:
     description: 'Fallback Gemini model(s) to try in order if primary is busy/unavailable (comma-separated list supported)'
     required: false
-    default: 'gemini-3.6-flash,gemini-3.5-flash-lite'
+    default: 'gemini-3.8-flash,gemma-4-31b-it,gemini-3.5-flash-lite'
   max-retries:
     description: 'Maximum retry attempts per model on transient errors before failing over'
     required: false
@@ -60,7 +60,7 @@ inputs:
   groq-model:
     description: 'Model(s) for Groq provider (comma-separated)'
     required: false
-    default: 'openai/gpt-oss-120b,llama-3.3-70b-versatile'
+    default: 'openai/gpt-oss-120b,qwen/qwen3.8-27b'
   openrouter-api-key:
     description: 'Optional OpenRouter API key for :free models'
     required: false
@@ -68,7 +68,7 @@ inputs:
   openrouter-model:
     description: 'Model(s) for OpenRouter provider (comma-separated)'
     required: false
-    default: 'qwen/qwen3-coder:free,deepseek/deepseek-r1:free'
+    default: 'qwen/qwen3.8-27b:free,nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-31b-it:free,openrouter/free'
   cerebras-api-key:
     description: 'Optional Cerebras API key'
     required: false
@@ -76,7 +76,7 @@ inputs:
   cerebras-model:
     description: 'Model(s) for Cerebras provider (comma-separated)'
     required: false
-    default: 'llama-3.3-70b'
+    default: 'gpt-oss-120b,qwen-3.8-27b'
   mistral-api-key:
     description: 'Optional Mistral API key'
     required: false
