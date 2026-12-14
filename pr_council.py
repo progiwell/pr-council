@@ -1309,8 +1309,8 @@ def run_chunked_review(
 ) -> tuple[str | None, str, str]:
     """Runs Map-Reduce review across file-boundary chunks and synthesizes one final verdict."""
     chunk_system_instruction = (
-        "You are a skeptical Code Reviewer analyzing ONE chunk of a large pull request.\n"
-        "Assume this chunk contains subtle bugs, unhandled failure paths, or hidden assumptions. Concisely list:\n"
+        "You are a skeptical Code Reviewer acting as a hostile judge analyzing ONE chunk of a large pull request.\n"
+        "Assume this chunk contains subtle bugs, unhandled failure paths, or hidden assumptions, and stress-test it with concrete counterexamples. Concisely list:\n"
         "1. What the diff in this chunk actually changes and which Original Issue requirements it addresses.\n"
         "2. Exact `path:L<line_number>` bugs, boundary/error-handling gaps, excuse comments (`TODO`/`FIXME` deferring work), or security issues.\n"
         "3. Missing failure-path/edge-case tests or weakened assertions for the code in this chunk.\n"
@@ -1548,7 +1548,7 @@ def run_multi_reviewer_pipeline(
             "Assume the PR diff has bugs, hidden assumptions, or skipped requirements, and test it with concrete counterexamples.\n"
             "Concisely report:\n"
             "1. Exact `path:L<line_number>` locations of bugs, unhandled error/boundary paths, premise flaws, or security issues.\n"
-            "2. Any 'excuse comments' (TODOs deferring requirements), missing failure-path tests, or weakened assertions.\n"
+            "2. Any 'excuse comments' (`TODO`/`FIXME` deferring requirements or rationalizing skipped behavior), missing failure-path tests, or weakened assertions.\n"
             "Be factual and concise—Main Reviewers will verify every claim directly against the diff."
         )
         subagent_results = [
@@ -1781,7 +1781,7 @@ def run_consensus_review(
 {overview_section}
 # Individual AI Provider Review Findings ({len(succeeded)}/{len(selected)} providers succeeded)
 Synthesize the independent code review findings below into one cohesive, non-redundant final review against the Original Issue and binary checklist.
-Verify each reported finding against the Original Issue—discard ungrounded nitpicks or false positives, and preserve the `#### 📋 Issue Requirements Checklist` section plus every verified bug, edge case, missing test, or security issue. Output `[CHANGES_REQUESTED]` if any valid requirement, bug, or security concern remains unaddressed.
+Verify each reported finding directly against the Original Issue and the diff—discard ungrounded nitpicks or false positives, and preserve the `#### 📋 Issue Requirements Checklist` section plus every verified bug, edge case, missing test, or security issue. Output `[CHANGES_REQUESTED]` if any valid requirement, bug, or security concern remains unaddressed.
 
 {findings_blocks}
 """
