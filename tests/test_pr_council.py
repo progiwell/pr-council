@@ -981,6 +981,33 @@ class TestMultiReviewerSubagentsAndInlineComments(_MainRunnerMixin, unittest.Tes
         self.assertIn("🤖 **Main Reviewer #1** (`gemini-4-hydrogen` via **Google AI Studio**) · `ERROR`", c["body"])
         self.assertIn("```suggestion", c["body"])
 
+    def test_adversarial_prompt_contracts(self) -> None:
+        captured_system_instructions: list[str] = []
+
+        def gemini_responder(_model: str, _contents: str):
+            return "[APPROVED]"
+
+        orig_attempt = gemini_review.attempt_review
+
+        def spy_attempt(client, model, prompt, system_instruction):
+            captured_system_instructions.append(system_instruction)
+            return orig_attempt(client, model, prompt, system_instruction)
+
+        with mock.patch.object(gemini_review, "attempt_review", side_effect=spy_attempt):
+            self._run_main_in_tempdir(
+                "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n",
+                {},
+                gemini_responder,
+            )
+
+        self.assertTrue(captured_system_instructions)
+        sys_inst = captured_system_instructions[0]
+        self.assertIn("hostile judge", sys_inst)
+        self.assertIn("BINARY CHECKLIST", sys_inst)
+        self.assertIn("excuse comments", sys_inst)
+        self.assertIn("In Your Own Words & Attack the Premise", sys_inst)
+        self.assertIn("Counterexample Stress-Test", sys_inst)
+
 
 if __name__ == "__main__":
     unittest.main()

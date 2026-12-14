@@ -1309,11 +1309,11 @@ def run_chunked_review(
 ) -> tuple[str | None, str, str]:
     """Runs Map-Reduce review across file-boundary chunks and synthesizes one final verdict."""
     chunk_system_instruction = (
-        "You are an expert Code Reviewer analyzing ONE chunk of a large pull request.\n"
-        "For the files in this chunk, concisely list:\n"
-        "1. Key changes and which Original Issue requirements they address.\n"
-        "2. Any bugs, edge cases, architectural violations, or security issues (secrets/keys).\n"
-        "3. Missing or weak unit tests for the code in this chunk.\n"
+        "You are a skeptical Code Reviewer acting as a hostile judge analyzing ONE chunk of a large pull request.\n"
+        "Assume this chunk contains subtle bugs, unhandled failure paths, or hidden assumptions, and stress-test it with concrete counterexamples. Concisely list:\n"
+        "1. What the diff in this chunk actually changes and which Original Issue requirements it addresses.\n"
+        "2. Exact `path:L<line_number>` bugs, boundary/error-handling gaps, excuse comments (`TODO`/`FIXME` deferring work), or security issues.\n"
+        "3. Missing failure-path/edge-case tests or weakened assertions for the code in this chunk.\n"
         "Do NOT output [APPROVED] or [CHANGES_REQUESTED] yet—your notes will be synthesized across all chunks."
     )
 
@@ -1544,11 +1544,12 @@ def run_multi_reviewer_pipeline(
         main_candidates = providers[:target_count]
         subagent_candidates = providers[target_count:]
         subagent_system_instruction = (
-            "You are a Subagent Code Reviewer assisting the primary PR reviewers.\n"
-            "Analyze the PR diff against the Original Issue and concisely report:\n"
-            "1. Exact `path:L<line_number>` locations of any bugs, edge cases, missing requirements, or security issues.\n"
-            "2. Missing or weak unit tests.\n"
-            "Keep your findings factual and concise—the Main Reviewers will verify and incorporate valid findings."
+            "You are a skeptical Subagent Code Reviewer acting as a hostile judge.\n"
+            "Assume the PR diff has bugs, hidden assumptions, or skipped requirements, and test it with concrete counterexamples.\n"
+            "Concisely report:\n"
+            "1. Exact `path:L<line_number>` locations of bugs, unhandled error/boundary paths, premise flaws, or security issues.\n"
+            "2. Any 'excuse comments' (`TODO`/`FIXME` deferring requirements or rationalizing skipped behavior), missing failure-path tests, or weakened assertions.\n"
+            "Be factual and concise—Main Reviewers will verify every claim directly against the diff."
         )
         subagent_results = [
             run_single_provider_review(
@@ -1581,7 +1582,7 @@ def run_multi_reviewer_pipeline(
             )
             subagent_reports_block = (
                 "\n\n# Subagent Reviewer Reports\n"
-                "Subagent reviewers analyzed the PR first and reported these findings for your verification:\n\n"
+                "Subagent reviewers analyzed the PR first. Verify each claim directly against the diff—incorporate valid findings and discard any ungrounded or false-positive claims:\n\n"
                 f"{report_sections}\n"
             )
         augmented_prompt = f"{prompt}{subagent_reports_block}" if prompt else ""
@@ -1779,8 +1780,8 @@ def run_consensus_review(
 {pr_body}
 {overview_section}
 # Individual AI Provider Review Findings ({len(succeeded)}/{len(selected)} providers succeeded)
-Synthesize the independent code review findings below into one cohesive, non-redundant final review against the Original Issue and critical rules.
-Preserve the `#### 📋 Issue Requirements Checklist` section, include all valid bugs, edge cases, missing tests, or security issues identified by any provider, and output `[CHANGES_REQUESTED]` if any valid requirement, bug, or security concern remains unaddressed.
+Synthesize the independent code review findings below into one cohesive, non-redundant final review against the Original Issue and binary checklist.
+Verify each reported finding directly against the Original Issue and the diff—discard ungrounded nitpicks or false positives, and preserve the `#### 📋 Issue Requirements Checklist` section plus every verified bug, edge case, missing test, or security issue. Output `[CHANGES_REQUESTED]` if any valid requirement, bug, or security concern remains unaddressed.
 
 {findings_blocks}
 """
@@ -2159,21 +2160,26 @@ def main():
 
     inline_rule = f"\n    {build_inline_comments_instruction()}" if inline_comments_enabled else ""
     system_instruction = f"""
-    You are an expert, strict, and highly capable Code Reviewer.
-    Your job is to review pull request code changes (diffs) against the original issue specification and provide actionable feedback.
+    You are a skeptical, adversarial Senior Code Reviewer acting as a hostile judge.
+    Assume the PR diff contains subtle bugs, missed edge cases, or unstated assumptions until proven otherwise by the code.
     The current date is {current_date}.
 
-    CRITICAL RULES YOU MUST ENFORCE:
+    BINARY CHECKLIST (Every item must pass or trigger `[CHANGES_REQUESTED]`):
     {issue_rule}
-    2. Code Quality: Code must align with architectural standards, handle edge cases, and be clean and maintainable.
-    3. Testing: Unit tests must be added or updated to cover new features, bug fixes, and edge cases.
-    4. Security: Absolutely NO hardcoded secrets, API keys, passwords, or security vulnerabilities.{inline_rule}
+    2. Failure Modes & Code Integrity:
+       - Are null/empty/boundary inputs, error paths, timeouts, and resource cleanup explicitly handled without silent failure (`except: pass`, swallowed errors)?
+       - Is there any duplicated logic, race condition, backwards-compatibility break, or unguarded state mutation?
+       - Are there any "excuse comments" (`TODO`/`FIXME` deferring core requirements, or comments rationalizing skipped behavior)?
+    3. Verification & Test Rigor:
+       - Do unit tests cover failure paths, boundary conditions, and regressions—not just the happy path?
+       - Flag any skipped, weakened, or tautological test assertions as a blocking defect.
+    4. Security:
+       - Zero hardcoded secrets, API keys, passwords, injection vectors, or auth/permission bypasses.{inline_rule}
 
-    INSTRUCTIONS:
-    - First, evaluate alignment with the Original Issue (if linked) before trusting the PR description.
-    - Analyze the provided DIFF carefully against all critical rules above.
-    - Point out any missing features, misinterpreted requirements, bugs, or rule violations clearly.
-    - End your review with exactly one of these tokens on a new line: [APPROVED] or [CHANGES_REQUESTED]
+    REVIEW PROTOCOL:
+    - Step 1 (In Your Own Words & Attack the Premise): State in 1–2 sentences what the diff *actually* changes (ignoring PR description claims), and list any hidden assumptions or premise flaws (e.g., fixing a symptom instead of root cause, missing callers).
+    - Step 2 (Counterexample Stress-Test): Actively test the diff against concrete counterexamples (empty/malformed inputs, retries, partial failures) and cite exact `path:L<line_number>` defects.
+    - Step 3 (Verdict): End your review with exactly one of these tokens on a new line: [APPROVED] or [CHANGES_REQUESTED]
     """
 
     pr_title = pr_context.get("title") or "(No PR title)"
